@@ -22,8 +22,11 @@
  *                                                                         *
  ***************************************************************************/
 """
-from qgis.PyQt.QtCore import QLocale, QTranslator, QCoreApplication
-from qgis.core import QgsSettings, Qgis, QgsPointXY, QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsProject, QgsVectorLayer, QgsFeature, QgsGeometry
+from qgis.PyQt.QtCore import QLocale, QTranslator, QCoreApplication, QVariant
+from qgis.core import (QgsSettings, Qgis, QgsPointXY, 
+                            QgsCoordinateReferenceSystem, QgsCoordinateTransform,
+                            QgsProject, QgsVectorLayer, QgsFeature, 
+                            QgsGeometry, QgsField)
 from qgis.PyQt.QtGui import QIcon
 from qgis.PyQt.QtWidgets import QAction, QMessageBox
 from geopy.geocoders import Nominatim
@@ -179,19 +182,54 @@ class GeoCoder:
                 self.tr(u'&Geo Coder'),
                 action)
             self.iface.removeToolBarIcon(action)
-            
-    def add_object(self,point,crs,project,name):
+
+    def create_provider(self, temp_layer, tepm_latyer_attributes):
+        tepm_latyer_attributes_names = list(tepm_latyer_attributes.keys())
+        attribute_list = [
+            QgsField(tepm_latyer_attributes_names[3],QVariant.LongLong),
+            QgsField(tepm_latyer_attributes_names[7],QVariant.String),
+            QgsField('min_lon_boundingbox', QVariant.Double),
+            QgsField('max_lon_boundingbox', QVariant.Double),
+            QgsField('min_lat_boundingbox', QVariant.Double),
+            QgsField('max_lat_boundingbox', QVariant.Double)
+        ]
+        provider = temp_layer.dataProvider()
+        provider.addAttributes(attribute_list)
+        temp_layer.updateFields()
+
+        return provider, temp_layer
+
+    def fill_feature_fields(self,temp_layer,tepm_latyer_attributes,point):
+        tepm_latyer_attributes_names = list(tepm_latyer_attributes.keys())
+        tepm_latyer_attributes_values = list(tepm_latyer_attributes.values())
+        feature = QgsFeature(temp_layer.fields())
+        feature.setAttribute(tepm_latyer_attributes_names[3],tepm_latyer_attributes_values[3])
+        feature.setAttribute(tepm_latyer_attributes_names[7],tepm_latyer_attributes_values[7])
+        feature.setAttribute('min_lon_boundingbox',float(tepm_latyer_attributes['boundingbox'][0]))
+        feature.setAttribute('max_lon_boundingbox',float(tepm_latyer_attributes['boundingbox'][1]))
+        feature.setAttribute('min_lat_boundingbox',float(tepm_latyer_attributes['boundingbox'][2]))
+        feature.setAttribute('max_lat_boundingbox',float(tepm_latyer_attributes['boundingbox'][3]))
+        feature.setGeometry(QgsGeometry.fromPointXY(point))
+        return feature
+    
+    def add_object(self,point,crs,project,name,location):
         temp_layer = QgsVectorLayer(
             f"Point?crs={crs.authid()}",
             name,
             "memory"
         )
         project.addMapLayer(temp_layer)
-        provider = temp_layer.dataProvider()   
-        feature = QgsFeature()
-        feature.setGeometry(QgsGeometry.fromPointXY(point))
+        tepm_latyer_attributes = location.raw
+        provider, temp_layer = self.create_provider(temp_layer,tepm_latyer_attributes)
+        feature = self.fill_feature_fields(temp_layer,tepm_latyer_attributes,point)
+        # provider = temp_layer.dataProvider()   
+        # feature = QgsFeature()
+        # feature.setGeometry(QgsGeometry.fromPointXY(point))
         provider.addFeature(feature)
         temp_layer.updateExtents()
+
+
+
 
     def zoom_2_object(self,location):
         point = QgsPointXY(location.longitude, location.latitude)
@@ -214,7 +252,7 @@ class GeoCoder:
             if location:
                 point, project, crs = self.zoom_2_object(location)
                 if self.dlg.checkBox.isChecked():
-                    self.add_object(point,crs,project,place_name)
+                    self.add_object(point,crs,project,place_name,location)
                 self.iface.messageBar().pushMessage('Place Found 🥰',
                 level=Qgis.Success)
             else:
